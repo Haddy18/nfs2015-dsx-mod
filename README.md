@@ -1,8 +1,8 @@
 # NFS 2015 DSX mod
 
-![Need for Speed (2015)](docs/cover.jpg)
+![Need for Speed (2015)](docs/cover-keyart.jpg)
 
-Adaptive triggers and rumble for **Need for Speed (2015)** on PC, through
+Adaptive triggers, haptics and rumble for **Need for Speed (2015)** on PC, through
 [DSX](https://store.steampowered.com/app/1812620/DSX/).
 
 This is a DSX edition of
@@ -23,7 +23,7 @@ HID access are needed.
 | R2, rev limiter | a light buzz near the redline |
 | L2, braking | resistance grows with the deceleration, and gets firmer when the front wheels lock |
 | Gear change | a short blip on both triggers |
-| Impacts, wheelspin, wheel lock, gear change, engine | rumble |
+| Impacts, wheelspin, wheel lock, gear change, engine | haptics (rumble on a pad without haptics) |
 
 Everything switches off in menus, on pause, while loading and when standing
 still, and the triggers return to your DSX profile.
@@ -33,6 +33,8 @@ still, and the triggers return to your DSX profile.
 - Need for Speed (2015) PC (`NFS16.exe`).
 - An ASI loader in the game folder: keep `dinput8.dll` (the shared loader that
   comes with TrueControllerFix; the loader can stay after you remove the mod).
+- A DualSense for haptics. A DualShock 4 has no haptics, so the mod sends
+  rumble instead.
 - DSX 3.2 or newer, running.
 - In DSX: **Settings → Networking → Mod System** on (or **Incoming UDP** on,
   which the helper uses as a fallback).
@@ -83,11 +85,12 @@ telemetry log (`LogTelemetry=1` writes the car data and the chosen effects to
   `NFSDSXHelper.exe`, a separate process, because DSX ignores trigger packets
   sent from inside the game process. The plugin starts the helper when the game
   starts.
-- The helper sends `TriggerUpdate` and `Rumble` packets to DSX through the mod
+- The helper sends `TriggerUpdate` and `Haptics` packets to DSX through the mod
   pipe (`\\.\pipe\DSX.Mod.v1`) and falls back to UDP with the port from
-  `DSX_UDP_PortNumber.txt` (6969 by default). It sends a keep-alive every
-  second, and sends `ResetToUserSettings` when the game closes, so the triggers
-  go back to your DSX profile.
+  `DSX_UDP_PortNumber.txt` (6969 by default). On a pad without haptics (a
+  DualShock 4) it sends `Rumble` instead. It sends a keep-alive every second,
+  and sends `ResetToUserSettings` when the game closes, so the triggers go back
+  to your DSX profile.
 
 ## Build
 

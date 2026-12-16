@@ -184,6 +184,29 @@ static void pipe_close(void)
 
 /* ---------- diagnostics ---------- */
 
+/* The reply lists the controllers with IsSupportHaptics.  Store it: on a pad
+ * without haptics the plugin sends Rumble (9) instead of Haptics (10). */
+static void read_devices(const char *reply, DsxQueue *queue)
+{
+    static int told = -1;
+    const char *devices = strstr(reply, "\"Devices\"");
+    if (!devices)
+        return;
+    const char *flag = strstr(devices, "\"IsSupportHaptics\"");
+    if (!flag)
+        return;
+    const char *value = flag + strlen("\"IsSupportHaptics\"");
+    while (*value == ' ' || *value == ':')
+        value++;
+    int on = (*value == 't' || *value == 'T' || *value == '1');
+    queue->haptics = on ? 1 : 0;
+    if (on != told) {
+        told = on;
+        log_line("devices: haptics=%s, using type %d for the effects",
+                 on ? "yes" : "no", on ? 10 : 9);
+    }
+}
+
 static void log_reply(const char *tag, const char *reply)
 {
     static int first = 0;
@@ -307,6 +330,7 @@ int main(void)
             if (g_pipe != INVALID_HANDLE_VALUE) {
                 if (pipe_request(ping, reply, sizeof(reply))) {
                     queue->connected = 1;
+                    read_devices(reply, queue);
                     log_reply("status", reply);
                 } else {
                     queue->connected = 0;
@@ -321,6 +345,7 @@ int main(void)
                 queue->connected = got > 0 ? 1 : 0;
                 if (got > 0) {
                     udp_reply[got] = 0;
+                    read_devices(udp_reply, queue);
                     log_reply("status udp", udp_reply);
                 }
             }

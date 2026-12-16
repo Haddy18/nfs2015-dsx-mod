@@ -3,7 +3,7 @@
 // Based on kovapatrik's NFSDualSenseTriggers v0.5.0 (MIT).
 // Reads the car's engine block through a pointer chain (docs/memory-map.md in
 // the original mod), derives trigger effects, and sends them to DSX as
-// TriggerUpdate / Rumble packets instead of writing raw HID reports.
+// TriggerUpdate / Haptics packets instead of writing raw HID reports.
 //
 // Packets go through shared memory to NFSDSXHelper.exe, a separate process,
 // because DSX ignores trigger packets sent from inside the game process.
@@ -356,9 +356,19 @@ void sendState(const Effect& r2, const Effect& l2, bool withRumble,
     used += snprintf(packet + used, sizeof(packet) - used, "]}");
     if (withRumble) {
         // 1500 ms lease; the worker resends on change and every second.
-        used += snprintf(packet + used, sizeof(packet) - used,
-                         ",{\"Type\":9,\"Parameters\":[0,%d,%d,1500]}",
-                         (int)motorLeft, (int)motorRight);
+        // A pad with haptics (DualSense) gets Haptics (type 10, sine 80 Hz);
+        // a pad without haptics (DualShock 4) gets Rumble (type 9).
+        int haptics = g_queue ? g_queue->haptics : -1;
+        if (haptics == 0) {
+            used += snprintf(packet + used, sizeof(packet) - used,
+                             ",{\"Type\":9,\"Parameters\":[0,%d,%d,1500]}",
+                             (int)motorLeft, (int)motorRight);
+        } else {
+            int intensity = motorLeft > motorRight ? motorLeft : motorRight;
+            used += snprintf(packet + used, sizeof(packet) - used,
+                             ",{\"Type\":10,\"Parameters\":[0,1,0,80,%d,1500]}",
+                             intensity);
+        }
     }
     if (used > 0 && used < (int)sizeof(packet) - 2) {
         snprintf(packet + used, sizeof(packet) - used, "]}");
@@ -680,7 +690,9 @@ DWORD WINAPI worker(LPVOID) {
         // send on change, plus a keep-alive every second (DSX drops mod
         // changes 60 s after the last valid packet)
         bool changed = out.r2 != curR2 || out.l2 != curL2 || out.motorLeft != curML || out.motorRight != curMR;
-        if (g_queue && (!sentOnce || changed || now - lastSend > 1000)) {
+        // DSX limits haptics and rumble changes to one every 20 ms per mod.
+        bool due = !sentOnce || now - lastSend > 1000;
+        if (g_queue && (due || (changed && now - lastSend >= 20))) {
             sendState(out.r2, out.l2, g_cfg.rumble != 0, out.motorLeft, out.motorRight);
             if (!sentOnce) logf("first DSX packet sent");
             curR2 = out.r2;
