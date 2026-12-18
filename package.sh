@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 
-VERSION="${1:-1.0.0}"
+VERSION="${1:-1.1.0}"
 DIST="dist"
 NAME="nfs2015-dsx-$VERSION"
 OUT="$DIST/$NAME.zip"

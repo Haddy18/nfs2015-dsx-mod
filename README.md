@@ -2,7 +2,7 @@
 
 ![Need for Speed (2015)](docs/cover-keyart.jpg)
 
-Adaptive triggers, haptics and rumble for **Need for Speed (2015)** on PC, through
+Adaptive triggers, haptics, rumble and lightbar for **Need for Speed (2015)** on PC, through
 [DSX](https://store.steampowered.com/app/1812620/DSX/).
 
 This is a DSX edition of
@@ -24,9 +24,9 @@ HID access are needed.
 | L2, braking | resistance grows with the deceleration, and gets firmer when the front wheels lock |
 | Gear change | a short blip on both triggers |
 | Impacts, wheelspin, wheel lock, gear change, engine | haptics (rumble on a pad without haptics) |
+| Lightbar | blue cruising or standing still, green to yellow to red while accelerating with RPM, red braking, red/white blink at the rev limiter |
 
-Everything switches off in menus, on pause, while loading and when standing
-still, and the triggers return to your DSX profile.
+Everything switches off in menus, on pause, while loading and when standing still, and the triggers return to your DSX profile. The lightbar also goes back to your DSX profile in menus, on pause and while loading.
 
 ## Requirements
 
@@ -46,7 +46,7 @@ still, and the triggers return to your DSX profile.
 
 ## Install
 
-1. Download `nfs2015-dsx-1.0.0.zip` from the
+1. Download `nfs2015-dsx-1.1.0.zip` from the
    [releases page](https://github.com/Haddy18/nfs2015-dsx-mod/releases).
 2. Copy these files into `...\Need for Speed\scripts\`:
    - `NFSDualSenseTriggers.asi`
@@ -66,6 +66,8 @@ To remove the mod, delete the three files from `scripts`.
   diagnostics.
 - DSX Settings → Networking live feed shows packets from `nfs2015-dsx`.
 
+`scripts\NFSDualSenseTriggers.log` also logs each lightbar change (`lightbar: accel (0,200,80) brightness 120`) and the reset to the DSX profile.
+
 ## Settings
 
 `NFSDualSenseTriggers.ini`, next to the `.asi`, holds every number. The mod
@@ -74,7 +76,12 @@ again. Delete the file, or a line, to use the built-in defaults. `0` is off,
 `1` is on. Every key is commented in the file: throttle, brake, wheelspin,
 wheel lock, rev limiter, shift blip, collisions, smoothing, rumble and the
 telemetry log (`LogTelemetry=1` writes the car data and the chosen effects to
-`NFSDualSenseTriggers.log` twice a second).
+`NFSDualSenseTriggers.log` twice a second). The `[Lightbar]` section holds the
+lightbar on/off switch, brightness, the colours (`IdleColor`, `AccelLowColor`,
+`AccelMidColor`, `AccelHighColor`, `BrakeColor`, `LimiterColor`,
+`LimiterBlinkColor`) and the limiter blink (`LimiterBlink`, `LimiterBlinkHz`).
+Colours are written as `R,G,B` with values from 0 to 255. Set `Enabled=0` in
+`[Lightbar]` to leave the lightbar to your DSX profile.
 
 ## How it works
 
@@ -85,18 +92,23 @@ telemetry log (`LogTelemetry=1` writes the car data and the chosen effects to
   `NFSDSXHelper.exe`, a separate process, because DSX ignores trigger packets
   sent from inside the game process. The plugin starts the helper when the game
   starts.
-- The helper sends `TriggerUpdate` and `Haptics` packets to DSX through the mod
-  pipe (`\\.\pipe\DSX.Mod.v1`) and falls back to UDP with the port from
-  `DSX_UDP_PortNumber.txt` (6969 by default). On a pad without haptics (a
-  DualShock 4) it sends `Rumble` instead. It sends a keep-alive every second,
-  and sends `ResetToUserSettings` when the game closes, so the triggers go back
-  to your DSX profile.
+- While accelerating, the lightbar colour is interpolated from green at low
+  RPM to yellow in the middle and red at the redline, and it blinks between
+  red and white at the rev limiter. The colour changes are sent at most 30
+  times a second to keep the gradient smooth.
+- The helper sends `TriggerUpdate`, `Haptics` and `RGBUpdate` packets to DSX
+  through the mod pipe (`\\.\pipe\DSX.Mod.v1`) and falls back to UDP with the
+  port from `DSX_UDP_PortNumber.txt` (6969 by default). On a pad without
+  haptics (a DualShock 4) it sends `Rumble` instead. It sends a keep-alive
+  every second, and sends `ResetToUserSettings` when the game closes, so the
+  triggers and the lightbar go back to your DSX profile. `ResetToUserSettings`
+  is also sent when the mod pauses (menu, loading, paused game).
 
 ## Build
 
 ```bash
 ./build.sh        # -> build/NFSDualSenseTriggers.asi and build/NFSDSXHelper.exe
-./package.sh 1.0.0   # -> dist/nfs2015-dsx-1.0.0.zip
+./package.sh 1.1.0   # -> dist/nfs2015-dsx-1.1.0.zip
 ```
 
 Needs MinGW-w64 (`x86_64-w64-mingw32-g++` and `x86_64-w64-mingw32-gcc`), for
