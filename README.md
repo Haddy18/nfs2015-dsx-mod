@@ -28,15 +28,16 @@ HID access are needed.
 
 Everything switches off in menus, on pause, while loading and when standing still, and the triggers return to your DSX profile. The lightbar also goes back to your DSX profile in menus, on pause and while loading.
 
-> **Store support:** this mod is only implemented for the **EA app** version of
-> the game. The **Steam** version is not supported yet; see
-> [#1](https://github.com/Haddy18/nfs2015-dsx-mod/issues/1).
+> **Store support:** the **EA app** and **Steam** versions of the game are
+> supported. Both ship the same `NFS16.exe` (same SHA-256), so the pointer
+> chains and offsets work on both.
 
 ## Requirements
 
-- Need for Speed (2015) on PC (**EA app**, `NFS16.exe`).
-- An ASI loader in the game folder: keep `dinput8.dll` (the shared loader that
-  comes with TrueControllerFix; the loader can stay after you remove the mod).
+- Need for Speed (2015) on PC (**EA app** or **Steam**, `NFS16.exe`).
+- An ASI loader in the game folder: `dinput8.dll` next to `NFS16.exe` (the
+  shared loader that comes with TrueControllerFix, or Ultimate ASI Loader, x64
+  build; the loader can stay after you remove the mod).
 - A DualSense for haptics. A DualShock 4 has no haptics, so the mod sends
   rumble instead.
 - DSX 3.2 or newer, running.
@@ -57,7 +58,8 @@ Everything switches off in menus, on pause, while loading and when standing stil
    - `NFSDSXHelper.exe`
    - `NFSDualSenseTriggers.ini`
 3. Remove `TrueControllerFix.asi`, `TrueControllerFix.ini` and the
-   `TrueControllerFix` folder. Keep `dinput8.dll` in the game folder.
+   `TrueControllerFix` folder. Keep `dinput8.dll` in the game folder (if you
+   do not have one, put the x64 Ultimate ASI Loader there).
 4. Start the game. There is no key to press and no menu to open.
 
 To remove the mod, delete the three files from `scripts`.
