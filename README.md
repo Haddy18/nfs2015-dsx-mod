@@ -28,9 +28,13 @@ HID access are needed.
 
 Everything switches off in menus, on pause, while loading and when standing still, and the triggers return to your DSX profile. The lightbar also goes back to your DSX profile in menus, on pause and while loading.
 
+> **Store support:** this mod is only implemented for the **EA app** version of
+> the game. The **Steam** version is not supported yet; see
+> [#1](https://github.com/Haddy18/nfs2015-dsx-mod/issues/1).
+
 ## Requirements
 
-- Need for Speed (2015) PC (`NFS16.exe`).
+- Need for Speed (2015) on PC (**EA app**, `NFS16.exe`).
 - An ASI loader in the game folder: keep `dinput8.dll` (the shared loader that
   comes with TrueControllerFix; the loader can stay after you remove the mod).
 - A DualSense for haptics. A DualShock 4 has no haptics, so the mod sends
