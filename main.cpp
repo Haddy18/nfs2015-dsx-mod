@@ -23,7 +23,7 @@
 #include "dsx_queue.h"
 
 #ifndef NFSDST_VERSION
-#define NFSDST_VERSION "1.1.0"
+#define NFSDST_VERSION "1.2.0"
 #endif
 
 namespace {
@@ -98,6 +98,15 @@ struct Config {
     int lightLimiterBlink[3] = {255, 255, 255};
     int limiterBlink = 1;
     int limiterBlinkHz = 8;                 // 1-30
+    // police pursuit lightbar (red/blue flash while PursuitActive is set)
+    int pursuitLightbar = 1;
+    int lightPursuitA[3] = {255, 0, 0};
+    int lightPursuitB[3] = {0, 40, 255};
+    int pursuitBlinkHz = 4;                 // 1-30
+    // safe zone just after a pursuit: solid colour for a while
+    int safeLightbar = 1;
+    int lightSafe[3] = {0, 40, 255};
+    int safeAfterPursuitSec = 20;
     // misc
     int updateHz = 60;
     int logTelemetry = 0;
@@ -180,6 +189,13 @@ void loadConfig() {
     iniColor(L"Lightbar", L"LimiterBlinkColor", c.lightLimiterBlink);
     c.limiterBlink = ini(L"Lightbar", L"LimiterBlink", c.limiterBlink);
     c.limiterBlinkHz = clampi(ini(L"Lightbar", L"LimiterBlinkHz", c.limiterBlinkHz), 1, 30);
+    c.pursuitLightbar = ini(L"Lightbar", L"PursuitEnabled", c.pursuitLightbar);
+    iniColor(L"Lightbar", L"PursuitColorA", c.lightPursuitA);
+    iniColor(L"Lightbar", L"PursuitColorB", c.lightPursuitB);
+    c.pursuitBlinkHz = clampi(ini(L"Lightbar", L"PursuitBlinkHz", c.pursuitBlinkHz), 1, 30);
+    c.safeLightbar = ini(L"Lightbar", L"SafeEnabled", c.safeLightbar);
+    iniColor(L"Lightbar", L"SafeColor", c.lightSafe);
+    c.safeAfterPursuitSec = clampi(ini(L"Lightbar", L"SafeAfterPursuitSec", c.safeAfterPursuitSec), 0, 300);
 }
 
 float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -499,6 +515,63 @@ bool readTelemetry(uintptr_t e, Telemetry& t) {
     return sane;
 }
 
+// Pursuit state, from the pursuit entity block in docs/pursuit-detection.md.
+// CopAudioInterfaceEntityData has vtable 0x142277D18; its byte at +0x08 is
+// 2 in free roam and 3 while a police pursuit is active.
+struct Pursuit {
+    bool valid = false;
+    int wywActive = 0;
+    int pursuitActive = 0;
+    bool safe = false;
+};
+
+static const uint64_t kCopAudioVtable = 0x142277D18ULL;
+static const uintptr_t kPoolTable = 0x2AD3278;   // 48 block pointers
+static const int kPoolEntries = 48;
+static const int kCopAudioEntry = 7;            // block 0x11c3c34b0 in the known layout
+static const uintptr_t kCopAudioBlockOff = 0x8030;
+
+bool readPursuit(Pursuit& p) {
+    p = Pursuit{};
+    uint64_t block = 0;
+    uintptr_t table = kModuleBase + kPoolTable;
+    auto fromBlock = [&](uint64_t b) -> bool {
+        if (b < 0x10000 || b > 0x7FFFFFFFFFFFull) return false;
+        uint64_t vt = 0;
+        uint8_t st = 0;
+        if (!rd((uintptr_t)b + kCopAudioBlockOff, &vt, 8) || vt != kCopAudioVtable) return false;
+        if (!rd((uintptr_t)b + kCopAudioBlockOff + 8, &st, 1)) return false;
+        p.pursuitActive = (st == 3) ? 1 : 0;
+        p.valid = true;
+        return true;
+    };
+    if (rd(table + kCopAudioEntry * 8, &block, 8) && fromBlock(block)) return true;
+    // Layout changed: scan every pool block for the CopAudio vtable.
+    for (int i = 0; i < kPoolEntries; i++) {
+        if (!rd(table + (uintptr_t)i * 8, &block, 8) || block < 0x10000 ||
+            block > 0x7FFFFFFFFFFFull)
+            break;
+        if (i == kCopAudioEntry) continue;
+        for (uintptr_t off = 0; off < 0x20000; off += 0x1000) {
+            uint8_t buf[0x1000];
+            if (!rd((uintptr_t)block + off, buf, sizeof(buf))) break;
+            for (size_t j = 0; j + 8 <= sizeof(buf); j += 8) {
+                uint64_t v = 0;
+                memcpy(&v, buf + j, 8);
+                if (v != kCopAudioVtable) continue;
+                uint8_t st = 0;
+                uintptr_t at = (uintptr_t)block + off + (uintptr_t)j;
+                if (rd(at + 8, &st, 1)) {
+                    p.pursuitActive = (st == 3) ? 1 : 0;
+                    p.valid = true;
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 // ---------------------------------------------------------------- effect logic
 struct Latch {
     bool on = false;
@@ -545,7 +618,7 @@ struct Output {
     const char* lightName = "";
 };
 
-void computeEffects(const Telemetry& t, State& s, Output& o) {
+void computeEffects(const Telemetry& t, State& s, Output& o, const Pursuit& pursuit) {
     const Config& c = g_cfg;
     ULONGLONG now = GetTickCount64();
     o.r2 = effOff();
@@ -571,6 +644,20 @@ void computeEffects(const Telemetry& t, State& s, Output& o) {
     };
     auto setLight = [&](const int (&rgb)[3], const char* name) {
         setLightRgb((float)rgb[0], (float)rgb[1], (float)rgb[2], name);
+    };
+    auto setPursuitLight = [&]() -> bool {
+        if (!c.pursuitLightbar || !pursuit.valid || !pursuit.pursuitActive) return false;
+        ULONGLONG period = (ULONGLONG)(1000 / clampi(c.pursuitBlinkHz, 1, 30));
+        if (period < 2) period = 2;
+        bool phaseA = ((now % period) * 2) < period;
+        if (phaseA) setLight(c.lightPursuitA, "pursuit");
+        else setLight(c.lightPursuitB, "pursuit");
+        return true;
+    };
+    auto setSafeLight = [&]() -> bool {
+        if (!c.safeLightbar || !pursuit.valid || !pursuit.safe) return false;
+        setLight(c.lightSafe, "safe");
+        return true;
     };
 
     float dt = s.init ? (float)(now - s.lastTick) / 1000.f : 0.f;
@@ -620,7 +707,7 @@ void computeEffects(const Telemetry& t, State& s, Output& o) {
         s.spinK = s.lockK = 0;
         s.spin = s.lock = s.limiter = s.accelLatch = Latch{};
         o.why = frozen ? "paused" : "idle";
-        if (!frozen && c.lightbar) setLight(c.lightIdle, "idle");
+        if (!frozen && c.lightbar && !setPursuitLight() && !setSafeLight()) setLight(c.lightIdle, "idle");
         return;
     }
 
@@ -709,7 +796,11 @@ void computeEffects(const Telemetry& t, State& s, Output& o) {
 
     // --- lightbar colour ---------------------------------------------------------
     if (c.lightbar) {
-        if (limiter) {
+        if (setPursuitLight()) {
+            // red/blue police flash while the pursuit is active
+        } else if (setSafeLight()) {
+            // solid blue for SafeAfterPursuitSec after the pursuit ends
+        } else if (limiter) {
             // At the cut: blink between the limiter colour and the blink colour.
             bool bright = true;
             if (c.limiterBlink) {
@@ -746,8 +837,13 @@ void computeEffects(const Telemetry& t, State& s, Output& o) {
 
 // ---------------------------------------------------------------- worker
 DWORD WINAPI worker(LPVOID) {
-    logf("NFSDualSenseTriggers %s started (DSX output)", NFSDST_VERSION);
     loadConfig();
+    if (g_cfg.logTelemetry) {
+        wchar_t logPath[MAX_PATH];
+        swprintf(logPath, MAX_PATH, L"%lsNFSDualSenseTriggers.log", g_dir);
+        g_log = _wfopen(logPath, L"w");
+    }
+    logf("NFSDualSenseTriggers %s started (DSX output)", NFSDST_VERSION);
     if (!g_cfg.enabled) {
         logf("disabled in NFSDualSenseTriggers.ini");
         return 0;
@@ -771,6 +867,8 @@ DWORD WINAPI worker(LPVOID) {
     bool haveCar = false, sentOnce = false;
     uintptr_t block = 0;
     int chainUsed = -1;
+    Pursuit lastPursuit;
+    ULONGLONG safeUntil = 0;
     ULONGLONG lastSend = 0, lastResolve = 0, lastTelemetryLog = 0;
     const DWORD sleepMs = (DWORD)(1000 / clampi(g_cfg.updateHz, 10, 250));
 
@@ -799,6 +897,23 @@ DWORD WINAPI worker(LPVOID) {
             st = State{};
         }
 
+        Pursuit pursuit;
+        if (ok) readPursuit(pursuit);
+        if (pursuit.valid) {
+            if (pursuit.pursuitActive && !lastPursuit.pursuitActive) {
+                safeUntil = 0;
+            } else if (!pursuit.pursuitActive && lastPursuit.pursuitActive && g_cfg.safeAfterPursuitSec > 0) {
+                safeUntil = now + (ULONGLONG)g_cfg.safeAfterPursuitSec * 1000;
+            }
+            pursuit.safe = safeUntil != 0 && now < safeUntil;
+        }
+        if (pursuit.valid != lastPursuit.valid || pursuit.wywActive != lastPursuit.wywActive ||
+            pursuit.pursuitActive != lastPursuit.pursuitActive || pursuit.safe != lastPursuit.safe) {
+            logf("pursuit: valid=%d wyw=%d pursuit=%d safe=%d", pursuit.valid, pursuit.wywActive,
+                 pursuit.pursuitActive, pursuit.safe ? 1 : 0);
+            lastPursuit = pursuit;
+        }
+
         Output out;
         out.r2 = effOff();
         out.l2 = effOff();
@@ -806,7 +921,7 @@ DWORD WINAPI worker(LPVOID) {
         out.light.managed = g_cfg.lightbar != 0;
         out.light.brightness = (uint8_t)clampi(g_cfg.lightbarBrightness, 0, 255);
         out.lightName = "reset";
-        if (ok) computeEffects(t, st, out);
+        if (ok) computeEffects(t, st, out, pursuit);
         if (strcmp(out.why, lastWhy) != 0 && (!strcmp(out.why, "idle") || !strcmp(out.why, "paused") ||
                                                !strcmp(out.why, "no car") || !strcmp(lastWhy, "idle") ||
                                                !strcmp(lastWhy, "paused") || !strcmp(lastWhy, "no car"))) {
@@ -816,10 +931,10 @@ DWORD WINAPI worker(LPVOID) {
 
         if (g_cfg.logTelemetry && ok && now - lastTelemetryLog > 500) {
             lastTelemetryLog = now;
-            logf("%-9s %3.0f km/h rpm %4.0f/%4.0f gear %u thr %.2f acc %+5.1f slip %+.2f %+.2f %+.2f %+.2f -> R2 %02X/%u L2 %02X/%u rumble %u/%u light %s",
+            logf("%-9s %3.0f km/h rpm %4.0f/%4.0f gear %u thr %.2f acc %+5.1f slip %+.2f %+.2f %+.2f %+.2f -> R2 %02X/%u L2 %02X/%u rumble %u/%u light %s pursuit %d",
                  out.why, t.speed * 3.6f, t.rpm, t.redline, t.gear, t.throttle, st.accel,
                  t.slip[0], t.slip[1], t.slip[2], t.slip[3], out.r2.b[0], out.r2.b[3], out.l2.b[0], out.l2.b[3],
-                 out.motorLeft, out.motorRight, out.lightName);
+                 out.motorLeft, out.motorRight, out.lightName, pursuit.pursuitActive);
         }
 
         if (out.light.managed && lastLightName != out.lightName) {
@@ -867,9 +982,6 @@ bool g_started = false;
 void start() {
     if (g_started) return;
     g_started = true;
-    wchar_t logPath[MAX_PATH];
-    swprintf(logPath, MAX_PATH, L"%lsNFSDualSenseTriggers.log", g_dir);
-    g_log = _wfopen(logPath, L"w");
     HANDLE th = CreateThread(nullptr, 0, worker, nullptr, 0, nullptr);
     if (th) CloseHandle(th);
 }
