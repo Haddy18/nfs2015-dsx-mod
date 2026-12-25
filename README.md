@@ -25,6 +25,7 @@ HID access are needed.
 | Gear change | a short blip on both triggers |
 | Impacts, wheelspin, wheel lock, gear change, engine | haptics (rumble on a pad without haptics) |
 | Lightbar | blue cruising or standing still, green to yellow to red while accelerating with RPM, red braking, red/white blink at the rev limiter |
+| Lightbar, police pursuit | flashes red/blue while a pursuit is active; the normal driving light returns when it ends |
 
 Everything switches off in menus, on pause, while loading and when standing still, and the triggers return to your DSX profile. The lightbar also goes back to your DSX profile in menus, on pause and while loading.
 
@@ -66,13 +67,15 @@ To remove the mod, delete the three files from `scripts`.
 
 ## Verify
 
-- `scripts\NFSDualSenseTriggers.log`: says the DSX queue is ready, the helper
-  started, and whether car data was found.
 - `%LOCALAPPDATA%\nfs2015-dsxhelper.log`: says pipe or UDP, DSX replies and
   diagnostics.
 - DSX Settings → Networking live feed shows packets from `nfs2015-dsx`.
 
-`scripts\NFSDualSenseTriggers.log` also logs each lightbar change (`lightbar: accel (0,200,80) brightness 120`) and the reset to the DSX profile.
+There is no log file by default. With `LogTelemetry=1` in the ini,
+`scripts\NFSDualSenseTriggers.log` says that the DSX queue is ready and that
+the helper started, whether car data was found, each lightbar change
+(`lightbar: accel (0,200,80) brightness 120`), the reset to the DSX profile,
+the pursuit changes, and the car data and the chosen effects twice a second.
 
 ## Settings
 
@@ -81,11 +84,12 @@ reads it when the game starts, so close the game, edit the file, and start
 again. Delete the file, or a line, to use the built-in defaults. `0` is off,
 `1` is on. Every key is commented in the file: throttle, brake, wheelspin,
 wheel lock, rev limiter, shift blip, collisions, smoothing, rumble and the
-telemetry log (`LogTelemetry=1` writes the car data and the chosen effects to
-`NFSDualSenseTriggers.log` twice a second). The `[Lightbar]` section holds the
+log (`LogTelemetry=1` writes `NFSDualSenseTriggers.log`). The `[Lightbar]` section holds the
 lightbar on/off switch, brightness, the colours (`IdleColor`, `AccelLowColor`,
 `AccelMidColor`, `AccelHighColor`, `BrakeColor`, `LimiterColor`,
-`LimiterBlinkColor`) and the limiter blink (`LimiterBlink`, `LimiterBlinkHz`).
+`LimiterBlinkColor`, `PursuitColorA`, `PursuitColorB`), the limiter blink
+(`LimiterBlink`, `LimiterBlinkHz`) and the pursuit flash (`PursuitEnabled`,
+`PursuitBlinkHz`).
 Colours are written as `R,G,B` with values from 0 to 255. Set `Enabled=0` in
 `[Lightbar]` to leave the lightbar to your DSX profile.
 
@@ -100,8 +104,10 @@ Colours are written as `R,G,B` with values from 0 to 255. Set `Enabled=0` in
   starts.
 - While accelerating, the lightbar colour is interpolated from green at low
   RPM to yellow in the middle and red at the redline, and it blinks between
-  red and white at the rev limiter. The colour changes are sent at most 30
-  times a second to keep the gradient smooth.
+  red and white at the rev limiter. During a police pursuit it flashes between
+  `PursuitColorA` and `PursuitColorB`; when the pursuit ends, the normal
+  driving colours return. The colour changes are sent at most 30 times a second
+  to keep the gradient smooth.
 - The helper sends `TriggerUpdate`, `Haptics` and `RGBUpdate` packets to DSX
   through the mod pipe (`\\.\pipe\DSX.Mod.v1`) and falls back to UDP with the
   port from `DSX_UDP_PortNumber.txt` (6969 by default). On a pad without
