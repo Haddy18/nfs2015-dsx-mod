@@ -44,7 +44,7 @@ still, and the triggers and lightbar return to your DSX profile.
 
 ## Install
 
-1. Download `nfs2015-dsx-1.1.0.zip` from the
+1. Download `nfs2015-dsx-1.2.1.zip` from the
    [releases page](https://github.com/Haddy18/nfs2015-dsx-mod/releases).
 2. Copy these files into `...\Need for Speed\scripts\`:
    `NFSDualSenseTriggers.asi`, `NFSDSXHelper.exe`,
